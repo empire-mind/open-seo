@@ -1,4 +1,6 @@
 name: Release
+# Builds a review artifact on every repository. Only every-app/open-seo
+# attaches the artifact to an upstream GitHub release.
 # Builds the app as `pnpm everyapp release` does and attaches
 # everyapp-release.tar.gz to the GitHub release: the asset
 # `pnpm everyapp install https://github.com/<owner>/<repo>` fetches from the
@@ -28,64 +30,101 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.event.release.tag_name || inputs.tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
-  release:
+  pack:
     name: everyapp release
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      sha256: ${{ steps.release.outputs.sha256 }}
     env:
       # Vite's SSR build of a large app wants more than Node's default heap.
       NODE_OPTIONS: --max-old-space-size=4096
-      TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag || github.event.pull_request.head.sha }}
-
-      - name: Setup pnpm
-        # The version is package.json's packageManager.
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+          ref: ${{ github.event.release.tag_name || inputs.tag || github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "^22.18.0"
-          cache: pnpm
+
+      - name: Enable the pinned pnpm version
+        run: |
+          corepack enable
+          corepack install
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Pack the release
+        shell: bash
         run: pnpm exec everyapp release --json --out everyapp-release.tar.gz | tee release.ndjson
 
-      - name: Read the release
+      - name: Read and verify the release
         id: release
         run: |
           done=$(jq -c 'select(.type == "done")' release.ndjson | tail -n 1)
           test -n "$done"
-          echo "version=$(jq -r '.data.version' <<<"$done")" >> "$GITHUB_OUTPUT"
-          echo "sha256=$(jq -r '.data.sha256' <<<"$done")" >> "$GITHUB_OUTPUT"
+          version=$(jq -r '.data.version' <<<"$done")
+          sha256=$(jq -r '.data.sha256' <<<"$done")
+          printf '%s  everyapp-release.tar.gz\n' "$sha256" > SHA256SUMS
+          sha256sum --check SHA256SUMS
+          git rev-parse HEAD > SOURCE_COMMIT
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+          {
+            echo "Source commit: $(cat SOURCE_COMMIT)"
+            echo "everyapp-release.tar.gz SHA-256: $sha256"
+            echo "This run artifact is a review candidate; it does not install or deploy the app."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the tarball with the run
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: everyapp-release
-          path: everyapp-release.tar.gz
+          path: |
+            everyapp-release.tar.gz
+            SHA256SUMS
+            SOURCE_COMMIT
           if-no-files-found: error
 
+  publish:
+    name: attach upstream release
+    needs: pack
+    # Forks retain review artifacts but cannot publish or clobber release assets.
+    if: >-
+      github.repository == 'every-app/open-seo' &&
+      (github.event_name == 'release' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download the verified package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: everyapp-release
+
+      - name: Verify the downloaded package
+        run: sha256sum --check SHA256SUMS
+
       - name: Attach the tarball to the release
-        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA256: ${{ steps.release.outputs.sha256 }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          SHA256: ${{ needs.pack.outputs.sha256 }}
         run: |
-          gh release upload "$TAG" everyapp-release.tar.gz --clobber
+          gh release upload "$TAG" everyapp-release.tar.gz --repo "$GITHUB_REPOSITORY" --clobber
           echo "Attached everyapp-release.tar.gz (SHA-256 $SHA256) to $TAG." >> "$GITHUB_STEP_SUMMARY"
-          echo 'Install or update it from an Every App checkout: `pnpm everyapp install https://github.com/${{ github.repository }}`' >> "$GITHUB_STEP_SUMMARY"
+          echo "Install or update it from the upstream repository: https://github.com/$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"

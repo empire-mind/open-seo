@@ -108,3 +108,7 @@ Follow along for updates:
 
 - Follow on X: https://x.com/bensenescu
 - Sign up for the mailing list on our website: [openseo.so](https://openseo.so)
+
+## EmpireMind source
+
+For maintenance of this fork, see [Source ownership and release checks](docs/maintainers/source-ownership.md).
