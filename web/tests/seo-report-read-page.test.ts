@@ -95,6 +95,33 @@ it("obeys robots.txt, for this crawler's name and for everyone", async () => {
   );
 });
 
+it.each([
+  ["Allow: /private", "Disallow: /private"],
+  ["Disallow: /private", "Allow: /private"],
+])(
+  "keeps access precedence when directives repeat (%s first)",
+  async (...rules) => {
+    pages.set(
+      "https://example.com/robots.txt",
+      () =>
+        new Response(
+          `User-agent: *\n${[...rules, ...rules, "Disallow: /private/hidden"].join("\n")}`,
+        ),
+    );
+    pages.set("https://example.com/private", () =>
+      html("open by the allow rule"),
+    );
+    const report = run();
+    expect(await readPage("https://example.com/private", report)).toMatch(
+      /open by the allow rule/,
+    );
+    expect(
+      await readPage("https://example.com/private/hidden", report),
+    ).toMatch(/robots\.txt/);
+    expect(requested()).not.toContain("https://example.com/private/hidden");
+  },
+);
+
 it("leaves a site alone when its robots.txt can't be read", async () => {
   pages.set(
     "https://example.com/robots.txt",

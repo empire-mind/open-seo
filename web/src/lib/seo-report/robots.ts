@@ -75,7 +75,12 @@ export function robotsRules(text: string, agent: string): RobotsRules | null {
     ? named
     : groups.filter((group) => group.agents.includes("*"));
   const rules = ours.flatMap((group) => group.rules);
-  return rules.length > MAX_RULES ? null : rules;
+  if (rules.length > MAX_RULES) return null;
+  // Apply the limit before deduplicating. Repeating a directive changes
+  // neither precedence nor access, but would repeat its work at every redirect.
+  const unique = new Map<string, RobotsRules[number]>();
+  for (const rule of rules) unique.set(`${rule[0]}:${rule[1]}`, rule);
+  return [...unique.values()];
 }
 
 /**
