@@ -1,13 +1,16 @@
+# Route maintenance of the EmpireMind fork to its verified maintainer.
+* @halvo78
+
 # Request explicit maintainer review for review-control changes.
-/.github/ @bensenescu
-/AGENTS.md @bensenescu
-/.claude/CLAUDE.md @bensenescu
-/.agents/skills/ @bensenescu
-/docs/maintainers/review-guidelines.md @bensenescu
+/.github/ @halvo78
+/AGENTS.md @halvo78
+/.claude/CLAUDE.md @halvo78
+/.agents/skills/ @halvo78
+/docs/maintainers/review-guidelines.md @halvo78
 
 # Plugin distribution — these files define the MCP endpoint and skills
 # every plugin installer connects to; a silent change here ships to all
 # installed users on the next update.
-/plugins/ @bensenescu
-/.claude-plugin/ @bensenescu
-/.agents/plugins/ @bensenescu
+/plugins/ @halvo78
+/.claude-plugin/ @halvo78
+/.agents/plugins/ @halvo78
